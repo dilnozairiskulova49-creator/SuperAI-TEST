@@ -689,6 +689,8 @@ def admin_logout():
     return redirect("/admin")
 
 
+# Server ishga tushganda bazani yaratish
+init_db()
+
 if __name__ == "__main__":
-    init_db()
     app.run(debug=False)
