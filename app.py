@@ -1917,3 +1917,9 @@ def ai_generate():
     """
 
     return page("Bepul savol yaratish", body)
+# Ma'lumotlar bazasini ishga tayyorlash
+init_db()
+
+# Dasturni kompyuterda ishga tushirish
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000, debug=False)
