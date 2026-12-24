@@ -1,3 +1,4 @@
+
 from flask import Flask, request, redirect, session, render_template_string
 import sqlite3
 import os
@@ -6,6 +7,8 @@ import hmac
 import json
 import html
 import time
+import urllib.request
+import urllib.error
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "local-secret-key-change-before-publishing")
@@ -13,73 +16,40 @@ app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_SECURE"] = os.environ.get("RENDER") is not None
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB = os.path.join(BASE_DIR, "database.db")
+DB_NAME = "database.db"
 ADMIN_CODE = os.environ.get("ADMIN_CODE", "12345")
 TEST_AMOUNT = 30
 
 TOPICS = [
     "Matematika", "Natural sonlar", "Sonlarni taqqoslash",
-    "Qo‘shish va ayirish", "Ko‘paytirish va bo‘lish", "Qoldiqli bo‘lish",
-    "Bo‘linish belgilari", "Tub va murakkab sonlar", "EKUB", "EKUK",
-    "Oddiy kasrlar", "O‘nli kasrlar", "Foizlar", "Nisbat va proporsiya",
-    "Tenglamalar", "Sonli ifodalar", "Darajalar", "Kvadrat va kub",
-    "Perimetr va yuza", "Geometrik shakllar", "Burchaklar",
-    "Uzunlik, massa va vaqt birliklari", "Tezlik, vaqt va masofa",
-    "Matnli masalalar", "Mantiqiy masalalar", "Sonlar ketma-ketligi",
-    "Kombinatorika va ehtimollik", "Informatika", "Ingliz tili", "Tabiiy fanlar"
+    "Qo‘shish va ayirish", "Ko‘paytirish va bo‘lish",
+    "Qoldiqli bo‘lish", "Bo‘linish belgilari",
+    "Tub va murakkab sonlar", "EKUB", "EKUK",
+    "Oddiy kasrlar", "O‘nli kasrlar", "Foizlar",
+    "Nisbat va proporsiya", "Tenglamalar", "Sonli ifodalar",
+    "Darajalar", "Kvadrat va kub", "Perimetr va yuza",
+    "Geometrik shakllar", "Burchaklar",
+    "Uzunlik, massa va vaqt birliklari",
+    "Tezlik, vaqt va masofa", "Matnli masalalar",
+    "Mantiqiy masalalar", "Sonlar ketma-ketligi",
+    "Kombinatorika va ehtimollik", "Informatika",
+    "Ingliz tili", "Tabiiy fanlar"
 ]
+
 LEVELS = ["Oson", "O‘rta", "Qiyin"]
-
-SAMPLE_QUESTIONS = [
-    ("Matematika", "Oson", "25 + 17 nechaga teng?", "32", "42", "52", "40", "B"),
-    ("Matematika", "Oson", "80 - 35 nechaga teng?", "45", "55", "35", "50", "A"),
-    ("Matematika", "Oson", "6 × 7 nechaga teng?", "36", "40", "42", "48", "C"),
-    ("Matematika", "Oson", "72 : 8 nechaga teng?", "8", "9", "7", "6", "B"),
-    ("Matematika", "Oson", "Eng kichik ikki xonali son qaysi?", "1", "9", "10", "11", "C"),
-    ("Matematika", "Oson", "100 ning yarmi nechaga teng?", "25", "40", "50", "60", "C"),
-    ("Matematika", "Oson", "9 × 9 nechaga teng?", "72", "81", "90", "99", "B"),
-    ("Matematika", "Oson", "144 : 12 nechaga teng?", "10", "11", "12", "13", "C"),
-    ("Matematika", "Oson", "36 + 49 nechaga teng?", "75", "85", "95", "86", "B"),
-    ("Matematika", "Oson", "90 - 46 nechaga teng?", "44", "46", "54", "42", "A"),
-    ("Matematika", "Oson", "5 ning kvadrati nechaga teng?", "10", "15", "20", "25", "D"),
-    ("Matematika", "Oson", "1 kilometr necha metr?", "100", "500", "1000", "10000", "C"),
-    ("Matematika", "Oson", "1 soat necha minut?", "30", "45", "60", "100", "C"),
-    ("Matematika", "Oson", "3 × 8 nechaga teng?", "21", "24", "27", "32", "B"),
-    ("Matematika", "Oson", "64 : 8 nechaga teng?", "6", "7", "8", "9", "C"),
-    ("Matematika", "Oson", "15 + 28 nechaga teng?", "33", "43", "53", "42", "B"),
-    ("Matematika", "Oson", "70 - 29 nechaga teng?", "39", "40", "41", "42", "C"),
-    ("Matematika", "Oson", "4 × 6 nechaga teng?", "20", "22", "24", "26", "C"),
-    ("Matematika", "Oson", "81 : 9 nechaga teng?", "7", "8", "9", "10", "C"),
-    ("Matematika", "Oson", "200 ning yarmi nechaga teng?", "50", "100", "150", "200", "B"),
-    ("Matematika", "Oson", "Eng katta bir xonali son qaysi?", "8", "9", "10", "11", "B"),
-    ("Matematika", "Oson", "12 × 3 nechaga teng?", "24", "30", "36", "42", "C"),
-    ("Matematika", "Oson", "100 - 37 nechaga teng?", "53", "63", "73", "67", "B"),
-    ("Matematika", "Oson", "7 × 8 nechaga teng?", "54", "56", "58", "64", "B"),
-    ("Matematika", "Oson", "45 : 5 nechaga teng?", "8", "9", "10", "11", "B"),
-    ("Matematika", "Oson", "Bir haftada necha kun bor?", "5", "6", "7", "8", "C"),
-    ("Matematika", "Oson", "2 metr necha santimetr?", "20", "100", "200", "2000", "C"),
-    ("Matematika", "Oson", "18 + 24 nechaga teng?", "40", "41", "42", "43", "C"),
-    ("Matematika", "Oson", "50 - 18 nechaga teng?", "22", "32", "38", "42", "B"),
-    ("Matematika", "Oson", "11 × 5 nechaga teng?", "45", "50", "55", "60", "C"),
-]
-
-
-def esc(value):
-    return html.escape(str(value), quote=True)
 
 
 def connect():
-    con = sqlite3.connect(DB, timeout=20)
+    con = sqlite3.connect(DB_NAME)
     con.row_factory = sqlite3.Row
     return con
 
 
 def ensure_column(con, table, column, definition):
-    columns = [row[1] for row in con.execute(
-        f"PRAGMA table_info({table})"
-    ).fetchall()]
-
+    columns = [
+        row["name"]
+        for row in con.execute(f"PRAGMA table_info({table})").fetchall()
+    ]
     if column not in columns:
         con.execute(
             f"ALTER TABLE {table} ADD COLUMN {column} {definition}"
@@ -88,23 +58,8 @@ def ensure_column(con, table, column, definition):
 
 def init_db():
     con = connect()
-    cur = con.cursor()
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS pending_questions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            topic TEXT NOT NULL,
-            level TEXT NOT NULL,
-            question TEXT NOT NULL,
-            a TEXT NOT NULL,
-            b TEXT NOT NULL,
-            c TEXT NOT NULL,
-            d TEXT NOT NULL,
-            answer TEXT NOT NULL,
-            explanation TEXT DEFAULT '',
-            created_at TEXT DEFAULT CURRENT_TIMESTAMP
-        )
-    """)
-    cur.execute("""
+
+    con.execute("""
         CREATE TABLE IF NOT EXISTS questions (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             topic TEXT NOT NULL,
@@ -118,77 +73,81 @@ def init_db():
         )
     """)
 
-    ensure_column(con, "questions", "explanation", "TEXT DEFAULT ''")
-
-    cur.execute("""
+    con.execute("""
         CREATE TABLE IF NOT EXISTS results (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            username TEXT NOT NULL,
-            topic TEXT NOT NULL,
-            score INTEGER NOT NULL,
-            total INTEGER NOT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            username TEXT,
+            topic TEXT,
+            score INTEGER,
+            total INTEGER,
+            created_at TEXT
         )
     """)
 
-    cur.execute("""
+    con.execute("""
         CREATE TABLE IF NOT EXISTS settings (
-            id INTEGER PRIMARY KEY,
-            topic TEXT NOT NULL,
-            level TEXT NOT NULL,
-            amount INTEGER NOT NULL
+            key TEXT PRIMARY KEY,
+            value TEXT
         )
     """)
 
-    cur.execute("""
-        INSERT OR IGNORE INTO settings (id, topic, level, amount)
-        VALUES (1, '["Matematika"]', 'Oson', 30)
-    """)
-
-    cur.execute("UPDATE settings SET amount=30 WHERE id=1")
-
-    cur.execute("""
+    con.execute("""
         CREATE TABLE IF NOT EXISTS tests (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            title TEXT NOT NULL,
-            topics TEXT NOT NULL,
-            level TEXT NOT NULL,
-            amount INTEGER NOT NULL DEFAULT 30,
-            duration_minutes INTEGER NOT NULL,
-            status TEXT NOT NULL DEFAULT 'draft',
-            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-            started_at INTEGER,
-            ends_at INTEGER
+            title TEXT,
+            topics TEXT,
+            level TEXT,
+            amount INTEGER DEFAULT 30,
+            duration_minutes INTEGER DEFAULT 30,
+            status TEXT DEFAULT 'draft',
+            created_at TEXT,
+            started_at REAL,
+            ends_at REAL
         )
     """)
 
-    cur.execute("""
+    con.execute("""
         CREATE TABLE IF NOT EXISTS attempts (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            test_id INTEGER NOT NULL,
-            username TEXT NOT NULL,
-            question_ids TEXT NOT NULL,
-            started_at INTEGER NOT NULL,
-            submitted_at INTEGER,
+            test_id INTEGER,
+            username TEXT,
+            question_ids TEXT,
+            started_at REAL,
+            submitted_at REAL,
             score INTEGER,
-            status TEXT NOT NULL DEFAULT 'started',
-            FOREIGN KEY(test_id) REFERENCES tests(id)
+            status TEXT DEFAULT 'started'
         )
     """)
 
-    count = cur.execute(
-        "SELECT COUNT(*) FROM questions"
-    ).fetchone()[0]
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS pending_questions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            topic TEXT,
+            level TEXT,
+            question TEXT,
+            a TEXT,
+            b TEXT,
+            c TEXT,
+            d TEXT,
+            answer TEXT,
+            explanation TEXT,
+            created_at TEXT
+        )
+    """)
 
-    if count == 0:
-        cur.executemany("""
-            INSERT INTO questions
-            (topic, level, question, a, b, c, d, answer)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        """, SAMPLE_QUESTIONS)
+    ensure_column(con, "questions", "explanation", "TEXT DEFAULT ''")
+    ensure_column(con, "tests", "started_at", "REAL")
+    ensure_column(con, "tests", "ends_at", "REAL")
+    ensure_column(con, "attempts", "submitted_at", "REAL")
+    ensure_column(con, "attempts", "score", "INTEGER")
+    ensure_column(con, "attempts", "status", "TEXT DEFAULT 'started'")
 
     con.commit()
     con.close()
+
+
+def esc(value):
+    return html.escape(str(value or ""))
 
 
 def page(title, body):
@@ -196,165 +155,133 @@ def page(title, body):
     <!doctype html>
     <html lang="uz">
     <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>{{ title }} | SuperAI TEST</title>
-        <meta name="description" content="SuperAI TEST — bilimni sinash platformasi.">
-        <style>
-            * { box-sizing: border-box; }
-            body {
-                margin: 0;
-                padding: 18px;
-                background: #101827;
-                color: #f1f5f9;
-                font-family: Arial, sans-serif;
-            }
-            .container {
-                max-width: 960px;
-                margin: 25px auto;
-                background: #1e293b;
-                padding: 24px;
-                border-radius: 16px;
-                box-shadow: 0 8px 30px #0005;
-            }
-            h1, h2 { color: #38bdf8; }
-            input, select, textarea {
-                width: 100%;
-                padding: 12px;
-                margin: 7px 0 15px;
-                border: 1px solid #475569;
-                border-radius: 8px;
-                background: #0f172a;
-                color: white;
-                font-size: 16px;
-            }
-            input[type=checkbox], input[type=radio] {
-                width: auto;
-                margin-right: 8px;
-            }
-            button, .btn {
-                display: inline-block;
-                background: #0284c7;
-                color: white;
-                padding: 11px 16px;
-                border: 0;
-                border-radius: 8px;
-                cursor: pointer;
-                text-decoration: none;
-                font-size: 15px;
-                margin: 4px 3px;
-            }
-            button:hover, .btn:hover { background: #0369a1; }
-            .danger { background: #dc2626; }
-            .danger:hover { background: #b91c1c; }
-            .secondary { background: #475569; }
-            .success { background: #15803d; }
-            .question, .topic-item, .panel {
-                background: #0f172a;
-                padding: 14px;
-                margin: 12px 0;
-                border-radius: 10px;
-            }
-            .option {
-                display: block;
-                padding: 9px;
-                margin: 6px 0;
-                background: #1e293b;
-                border-radius: 7px;
-            }
-            .topic-list {
-                display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-                gap: 8px;
-                margin-bottom: 18px;
-            }
-            .message {
-                background: #164e63;
-                padding: 13px;
-                border-radius: 8px;
-                margin: 12px 0;
-            }
-            .error {
-                background: #7f1d1d;
-                padding: 13px;
-                border-radius: 8px;
-                margin: 12px 0;
-            }
-            table {
-                width: 100%;
-                border-collapse: collapse;
-                margin-top: 15px;
-                display: block;
-                overflow-x: auto;
-            }
-            th, td {
-                border: 1px solid #475569;
-                padding: 9px;
-                text-align: left;
-                vertical-align: top;
-            }
-            th { background: #0f172a; }
-            .muted { color: #cbd5e1; }
-            .timer {
-                font-size: 24px;
-                font-weight: bold;
-                color: #fbbf24;
-            }
-            .tag {
-                display: inline-block;
-                padding: 4px 8px;
-                background: #334155;
-                border-radius: 6px;
-                font-size: 13px;
-            }
-            label { line-height: 1.5; }
-            hr {
-                border: 0;
-                border-top: 1px solid #475569;
-                margin: 22px 0;
-            }
-            pre {
-                white-space: pre-wrap;
-                overflow-wrap: anywhere;
-                background: #0f172a;
-                padding: 12px;
-                border-radius: 8px;
-            }
-            @media(max-width:600px) {
-                body { padding: 7px; }
-                .container { padding: 15px; margin: 8px auto; }
-            }
-        </style>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>{{ title }}</title>
+      <style>
+        * { box-sizing: border-box; }
+        body {
+          margin: 0;
+          padding: 20px;
+          background: #101827;
+          color: #eef3ff;
+          font-family: Arial, sans-serif;
+        }
+        .container {
+          max-width: 950px;
+          margin: 20px auto;
+          background: #192438;
+          padding: 25px;
+          border-radius: 16px;
+          box-shadow: 0 8px 30px #0005;
+        }
+        h1, h2, h3 { color: #55d6ff; }
+        input, select, textarea {
+          width: 100%;
+          padding: 12px;
+          margin: 7px 0 14px;
+          border: 1px solid #34445e;
+          border-radius: 8px;
+          background: #101827;
+          color: white;
+        }
+        textarea { min-height: 100px; }
+        button, .btn {
+          display: inline-block;
+          border: 0;
+          border-radius: 8px;
+          padding: 11px 16px;
+          margin: 4px;
+          background: #08a9d5;
+          color: white;
+          font-weight: bold;
+          cursor: pointer;
+          text-decoration: none;
+        }
+        button:hover, .btn:hover { background: #0785aa; }
+        .secondary { background: #40516b; }
+        .danger { background: #c43c4b; }
+        .success { background: #168b64; }
+        .card {
+          background: #223149;
+          border: 1px solid #34445e;
+          border-radius: 12px;
+          padding: 16px;
+          margin: 12px 0;
+        }
+        .muted { color: #aab8ce; }
+        .topic-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+          gap: 8px;
+        }
+        .topic {
+          background: #223149;
+          padding: 9px;
+          border-radius: 8px;
+        }
+        .topic input { width: auto; margin: 0 7px 0 0; }
+        .inline { display: inline-block; }
+        .question { margin: 20px 0; }
+        label { line-height: 1.7; }
+        a { color: #55d6ff; }
+        .timer {
+          position: sticky;
+          top: 8px;
+          background: #c43c4b;
+          padding: 12px;
+          border-radius: 8px;
+          text-align: center;
+          font-weight: bold;
+          z-index: 10;
+        }
+        @media(max-width:600px) {
+          body { padding: 8px; }
+          .container { padding: 15px; margin: 5px auto; }
+        }
+      </style>
     </head>
     <body>
-        <div class="container">{{ body|safe }}</div>
+      <div class="container">
+        {{ body|safe }}
+      </div>
     </body>
     </html>
     """, title=title, body=body)
 
 
 def admin_required():
-    return session.get("is_admin") is True
+    return session.get("admin") is True
 
 
 def topics_from_json(value):
     try:
-        result = json.loads(value)
-        if isinstance(result, list):
-            return [item for item in result if item in TOPICS]
-    except (ValueError, TypeError):
-        pass
-
-    return [value] if value in TOPICS else []
+        data = json.loads(value or "[]")
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
 
 
 def update_expired_tests():
     con = connect()
-    con.execute("""
-        UPDATE tests
-        SET status='finished'
-        WHERE status='active' AND ends_at <= ?
-    """, (int(time.time()),))
+    now = time.time()
+
+    active = con.execute("""
+        SELECT id FROM tests
+        WHERE status='active' AND ends_at IS NOT NULL AND ends_at<=?
+    """, (now,)).fetchall()
+
+    for test in active:
+        con.execute(
+            "UPDATE tests SET status='finished' WHERE id=?",
+            (test["id"],)
+        )
+        con.execute("""
+            UPDATE attempts
+            SET status='expired', submitted_at=?
+            WHERE test_id=? AND status='started'
+        """, (now, test["id"]))
+
     con.commit()
     con.close()
 
@@ -362,30 +289,24 @@ def update_expired_tests():
 def get_active_test():
     update_expired_tests()
     con = connect()
-    row = con.execute("""
-        SELECT * FROM tests
-        WHERE status='active'
+    test = con.execute("""
+        SELECT * FROM tests WHERE status='active'
         ORDER BY id DESC LIMIT 1
     """).fetchone()
     con.close()
-    return row
+    return test
 
 
 def question_count_for(topics, level):
     if not topics:
         return 0
 
-    placeholders = ",".join("?" for _ in topics)
     con = connect()
-
+    placeholders = ",".join("?" for _ in topics)
     count = con.execute(
-        f"""
-        SELECT COUNT(*) FROM questions
-        WHERE topic IN ({placeholders}) AND level=?
-        """,
+        f"SELECT COUNT(*) FROM questions WHERE topic IN ({placeholders}) AND level=?",
         (*topics, level)
     ).fetchone()[0]
-
     con.close()
     return count
 
@@ -400,422 +321,283 @@ def status_label(status):
 
 @app.route("/robots.txt")
 def robots():
-    return (
-        "User-agent: *\n"
-        "Allow: /\n"
-        "Disallow: /admin\n"
-        "Disallow: /test\n"
-        "Disallow: /submit\n"
-        "Sitemap: https://superai-test.onrender.com/sitemap.xml\n"
-    ), 200, {"Content-Type": "text/plain; charset=utf-8"}
+    return "User-agent: *\nAllow: /\n"
 
 
 @app.route("/sitemap.xml")
 def sitemap():
-    xml = """<?xml version="1.0" encoding="UTF-8"?>
+    return """<?xml version="1.0" encoding="UTF-8"?>
     <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
       <url><loc>https://superai-test.onrender.com/</loc></url>
     </urlset>"""
 
-    return xml, 200, {"Content-Type": "application/xml; charset=utf-8"}
-
 
 @app.route("/")
 def home():
-    active = get_active_test()
-    message = ""
-
-    if request.args.get("error") == "name":
-        message = '<div class="error">Ismingizni kiriting.</div>'
-
-    elif request.args.get("error") == "few":
-        message = (
-            '<div class="error">Bu test uchun 30 ta savol kerak, '
-            f'bazada esa {esc(request.args.get("available", "0"))} ta bor. '
-            'Admin bilan bog‘laning.</div>'
-        )
-
-    elif request.args.get("error") == "closed":
-        message = '<div class="error">Test hozir faol emas yoki vaqti tugagan.</div>'
-
-    if active:
-        topics = ", ".join(topics_from_json(active["topics"]))
-        remain = max(0, active["ends_at"] - int(time.time()))
-        mins = remain // 60
-        secs = remain % 60
-
-        test_info = f"""
-        <div class="panel">
-            <h2>{esc(active["title"])}</h2>
-            <p>Mavzular: <b>{esc(topics)}</b></p>
-            <p>Qiyinlik: <b>{esc(active["level"])}</b></p>
-            <p>Savollar: <b>{TEST_AMOUNT} ta</b></p>
-            <p>Qolgan vaqt: <b>{mins:02d}:{secs:02d}</b></p>
-            <form method="POST" action="/start">
-                <label>Ismingiz:</label>
-                <input name="username" maxlength="40" required
-                       placeholder="Ismingizni yozing">
-                <button type="submit">Testga kirish</button>
-            </form>
-        </div>
-        """
-    else:
-        test_info = """
-        <div class="message">
-            Hozircha faol test yo‘q. Admin testni boshlaganidan
-            keyin shu yerda ko‘rinadi.
-        </div>
-        """
-
-    body = f"""
-        <h1>🤖 SuperAI TEST</h1>
-        <p class="muted">Bilimingizni sinab ko‘ring!</p>
-        {message}
-        {test_info}
-        <hr>
-        <p><a href="/admin">⚙️ Admin paneliga kirish</a></p>
+    update_expired_tests()
+    body = """
+    <h1>🧠 SuperAI TEST</h1>
+    <p class="muted">Bilimingizni sinab ko‘ring!</p>
+    <form method="POST" action="/start">
+      <label>Ismingiz:</label>
+      <input name="username" maxlength="40" required placeholder="Ismingizni yozing">
+      <button type="submit">Testni boshlash</button>
+    </form>
+    <hr>
+    <a class="btn secondary" href="/admin">🔐 Admin paneliga kirish</a>
     """
-
-    return page("Bosh sahifa", body)
+    return page("SuperAI TEST", body)
 
 
 @app.route("/start", methods=["POST"])
 def start():
     username = request.form.get("username", "").strip()
-
     if not username:
-        return redirect("/?error=name")
+        return redirect("/")
 
-    username = username[:40]
-    active = get_active_test()
-
-    if not active or int(active["ends_at"] or 0) <= int(time.time()):
-        return redirect("/?error=closed")
-
-    con = connect()
-
-    existing = con.execute("""
-        SELECT * FROM attempts
-        WHERE test_id=? AND username=?
-        ORDER BY id DESC LIMIT 1
-    """, (active["id"], username)).fetchone()
-
-    if existing:
-        if existing["status"] == "submitted":
-            con.close()
-            return page(
-                "Test bajarilgan",
-                f'<h1>Test bajarilgan</h1>'
-                f'<p>{esc(username)}, siz bu testni oldin topshirgansiz.</p>'
-                f'<a class="btn" href="/">Bosh sahifa</a>'
-            )
-
-        session["attempt_id"] = existing["id"]
-        con.close()
-        return redirect("/test")
-
-    topics = topics_from_json(active["topics"])
-    placeholders = ",".join("?" for _ in topics)
-
-    rows = con.execute(
-        f"""
-        SELECT id FROM questions
-        WHERE topic IN ({placeholders}) AND level=?
-        """,
-        (*topics, active["level"])
-    ).fetchall()
-
-    if len(rows) < TEST_AMOUNT:
-        con.close()
-        return redirect(f"/?error=few&available={len(rows)}")
-
-    chosen_ids = random.sample(
-        [row["id"] for row in rows],
-        TEST_AMOUNT
-    )
-
-    cur = con.execute("""
-        INSERT INTO attempts
-        (test_id, username, question_ids, started_at, status)
-        VALUES (?, ?, ?, ?, 'started')
-    """, (
-        active["id"],
-        username,
-        json.dumps(chosen_ids),
-        int(time.time())
-    ))
-
-    attempt_id = cur.lastrowid
-
-    con.commit()
-    con.close()
-
-    session["attempt_id"] = attempt_id
+    session["username"] = username[:40]
     return redirect("/test")
 
 
 @app.route("/test")
-def test_page():
-    attempt_id = session.get("attempt_id")
-
-    if not attempt_id:
+def test():
+    username = session.get("username")
+    if not username:
         return redirect("/")
+
+    active = get_active_test()
+    if not active:
+        return page("Test", "<h2>Hozircha faol test yo‘q.</h2><a href='/'>Bosh sahifa</a>")
 
     con = connect()
+    attempt = con.execute("""
+        SELECT * FROM attempts
+        WHERE test_id=? AND username=? AND status='started'
+        ORDER BY id DESC LIMIT 1
+    """, (active["id"], username)).fetchone()
 
-    attempt = con.execute(
-        "SELECT * FROM attempts WHERE id=?",
-        (attempt_id,)
-    ).fetchone()
+    if not attempt:
+        already = con.execute("""
+            SELECT id FROM attempts
+            WHERE test_id=? AND username=?
+        """, (active["id"], username)).fetchone()
 
-    if not attempt or attempt["status"] != "started":
+        if already:
+            con.close()
+            return page("Test", "<h2>Siz bu testda qatnashgansiz.</h2><a href='/'>Bosh sahifa</a>")
+
+        topics = topics_from_json(active["topics"])
+        if not topics:
+            con.close()
+            return page("Xatolik", "Test mavzulari topilmadi.")
+
+        placeholders = ",".join("?" for _ in topics)
+        questions = con.execute(
+            f"""SELECT id FROM questions
+                WHERE topic IN ({placeholders}) AND level=?""",
+            (*topics, active["level"])
+        ).fetchall()
+
+        if len(questions) < active["amount"]:
+            con.close()
+            return page("Xatolik", "Test uchun savollar yetarli emas.")
+
+        selected = random.sample(questions, active["amount"])
+        ids = [q["id"] for q in selected]
+        now = time.time()
+
+        con.execute("""
+            INSERT INTO attempts
+            (test_id, username, question_ids, started_at, status)
+            VALUES (?, ?, ?, ?, 'started')
+        """, (active["id"], username, json.dumps(ids), now))
+        con.commit()
+
+        attempt = con.execute("""
+            SELECT * FROM attempts
+            WHERE test_id=? AND username=? AND status='started'
+            ORDER BY id DESC LIMIT 1
+        """, (active["id"], username)).fetchone()
+
+    try:
+        ids = json.loads(attempt["question_ids"])
+    except Exception:
+        ids = []
+
+    if not ids:
         con.close()
-        session.pop("attempt_id", None)
-        return redirect("/")
+        return page("Xatolik", "Savollar ro‘yxati topilmadi.")
 
-    test = con.execute(
-        "SELECT * FROM tests WHERE id=?",
-        (attempt["test_id"],)
-    ).fetchone()
-
-    if not test:
-        con.close()
-        return redirect("/")
-
-    now = int(time.time())
-    deadline = int(test["ends_at"] or 0)
-
-    if now > deadline + 10:
-        con.close()
-        return page(
-            "Vaqt tugadi",
-            '<h1>Vaqt tugadi</h1>'
-            '<p>Test vaqti tugagan. Admin panelidan natijalarni tekshiring.</p>'
-            '<a class="btn" href="/">Bosh sahifa</a>'
-        )
-
-    ids = json.loads(attempt["question_ids"])
     placeholders = ",".join("?" for _ in ids)
-
-    found = con.execute(
+    questions = con.execute(
         f"SELECT * FROM questions WHERE id IN ({placeholders})",
-        tuple(ids)
+        ids
     ).fetchall()
-
+    qmap = {q["id"]: q for q in questions}
+    questions = [qmap[i] for i in ids if i in qmap]
     con.close()
 
-    by_id = {row["id"]: row for row in found}
-    ordered = [by_id[qid] for qid in ids if qid in by_id]
+    if not questions:
+        return page("Xatolik", "Savollar topilmadi.")
 
-    if len(ordered) != TEST_AMOUNT:
-        return page(
-            "Xatolik",
-            '<div class="error">Test savollari topilmadi. Admin bilan bog‘laning.</div>'
-        )
+    remaining = max(
+        0,
+        int(active["ends_at"] - time.time())
+    ) if active["ends_at"] else active["duration_minutes"] * 60
 
     body = f"""
-        <h1>📝 {esc(test["title"])}</h1>
-        <p>O‘quvchi: <b>{esc(attempt["username"])}</b></p>
-        <p class="timer">Qolgan vaqt: <span id="timer">--:--</span></p>
-        <p class="muted">
-            Savollar: {TEST_AMOUNT} ta. Vaqt tugaganda javoblar avtomatik yuboriladi.
-        </p>
-        <form id="testForm" action="/submit" method="POST">
+    <h1>{esc(active['title'])}</h1>
+    <p>O‘quvchi: <b>{esc(username)}</b></p>
+    <div class="timer">⏳ Qolgan vaqt: <span id="timer"></span></div>
+    <form method="POST" action="/submit" id="testform">
     """
 
-    for number, row in enumerate(ordered, 1):
-        qid = row["id"]
-
+    for index, q in enumerate(questions, 1):
         body += f"""
-        <div class="question">
-            <h3>{number}. {esc(row["question"])}</h3>
-            <label class="option">
-                <input type="radio" name="q_{qid}" value="A">
-                A) {esc(row["a"])}
-            </label>
-            <label class="option">
-                <input type="radio" name="q_{qid}" value="B">
-                B) {esc(row["b"])}
-            </label>
-            <label class="option">
-                <input type="radio" name="q_{qid}" value="C">
-                C) {esc(row["c"])}
-            </label>
-            <label class="option">
-                <input type="radio" name="q_{qid}" value="D">
-                D) {esc(row["d"])}
-            </label>
+        <div class="card question">
+          <h3>{index}. {esc(q['question'])}</h3>
+          <label><input type="radio" name="q{q['id']}" value="A" required> A) {esc(q['a'])}</label><br>
+          <label><input type="radio" name="q{q['id']}" value="B"> B) {esc(q['b'])}</label><br>
+          <label><input type="radio" name="q{q['id']}" value="C"> C) {esc(q['c'])}</label><br>
+          <label><input type="radio" name="q{q['id']}" value="D"> D) {esc(q['d'])}</label>
         </div>
         """
 
     body += """
-        <button type="submit">Testni yakunlash</button>
-        </form>
+      <button type="submit">Testni yakunlash</button>
+    </form>
+    <script>
+      let seconds = """ + str(remaining) + """;
+      const timer = document.getElementById("timer");
+      const form = document.getElementById("testform");
 
-        <script>
-            const deadline = DEADLINE_VALUE;
-            const timerEl = document.getElementById('timer');
-            let sent = false;
-
-            function tick() {
-                const left = Math.max(
-                    0,
-                    Math.floor((deadline - Date.now()) / 1000)
-                );
-
-                const m = String(Math.floor(left / 60)).padStart(2, '0');
-                const s = String(left % 60).padStart(2, '0');
-
-                timerEl.textContent = m + ':' + s;
-
-                if (left <= 0 && !sent) {
-                    sent = true;
-                    timerEl.textContent = '00:00';
-                    document.getElementById('testForm').submit();
-                }
-            }
-
-            tick();
-            setInterval(tick, 500);
-
-            document.getElementById('testForm').addEventListener(
-                'submit',
-                function() { sent = true; }
-            );
-        </script>
+      function tick() {
+        let m = Math.floor(seconds / 60);
+        let s = seconds % 60;
+        timer.textContent = m + ":" + String(s).padStart(2, "0");
+        if (seconds <= 0) {
+          form.submit();
+          return;
+        }
+        seconds--;
+      }
+      tick();
+      setInterval(tick, 1000);
+    </script>
     """
-
-    body = body.replace("DEADLINE_VALUE", str(deadline * 1000))
-
-    return page("Test", body)
+    return page("Test topshirish", body)
 
 
 @app.route("/submit", methods=["POST"])
 def submit():
-    attempt_id = session.get("attempt_id")
-
-    if not attempt_id:
+    username = session.get("username")
+    if not username:
         return redirect("/")
+
+    active = get_active_test()
+    if not active:
+        return page("Test", "Faol test topilmadi.")
 
     con = connect()
+    attempt = con.execute("""
+        SELECT * FROM attempts
+        WHERE test_id=? AND username=? AND status='started'
+        ORDER BY id DESC LIMIT 1
+    """, (active["id"], username)).fetchone()
 
-    attempt = con.execute(
-        "SELECT * FROM attempts WHERE id=?",
-        (attempt_id,)
-    ).fetchone()
-
-    if not attempt or attempt["status"] != "started":
+    if not attempt:
         con.close()
-        session.pop("attempt_id", None)
-        return redirect("/")
+        return page("Test", "Topshirilmagan test topilmadi.")
 
-    test = con.execute(
-        "SELECT * FROM tests WHERE id=?",
-        (attempt["test_id"],)
-    ).fetchone()
+    try:
+        ids = json.loads(attempt["question_ids"])
+    except Exception:
+        ids = []
 
-    if not test:
-        con.close()
-        return redirect("/")
-
-    now = int(time.time())
-    deadline = int(test["ends_at"] or 0)
-    expired = now > deadline + 10
-
-    ids = json.loads(attempt["question_ids"])
-    placeholders = ",".join("?" for _ in ids)
-
-    rows = con.execute(
-        f"SELECT * FROM questions WHERE id IN ({placeholders})",
-        tuple(ids)
-    ).fetchall()
-
-    by_id = {row["id"]: row for row in rows}
     score = 0
+    topics = set()
 
-    if not expired:
-        for qid in ids:
-            row = by_id.get(qid)
+    for qid in ids:
+        q = con.execute(
+            "SELECT * FROM questions WHERE id=?",
+            (qid,)
+        ).fetchone()
 
-            if row and request.form.get(f"q_{qid}", "") == row["answer"]:
-                score += 1
+        if not q:
+            continue
 
-    topics = ", ".join(topics_from_json(test["topics"]))
-    result_title = f"{test['title']} — {topics}"
+        topics.add(q["topic"])
+        answer = request.form.get(f"q{qid}", "").upper().strip()
+
+        if answer == str(q["answer"]).upper().strip():
+            score += 1
+
+    now = time.time()
 
     con.execute("""
         UPDATE attempts
-        SET submitted_at=?, score=?, status='submitted'
+        SET status='submitted', submitted_at=?, score=?
         WHERE id=?
-    """, (now, score, attempt_id))
+    """, (now, score, attempt["id"]))
 
     con.execute("""
-        INSERT INTO results (username, topic, score, total)
-        VALUES (?, ?, ?, ?)
-    """, (attempt["username"], result_title, score, TEST_AMOUNT))
+        INSERT INTO results (username, topic, score, total, created_at)
+        VALUES (?, ?, ?, ?, datetime('now'))
+    """, (
+        username,
+        ", ".join(sorted(topics)),
+        score,
+        len(ids)
+    ))
 
     con.commit()
     con.close()
 
-    session.pop("attempt_id", None)
-
-    percent = round(score * 100 / TEST_AMOUNT)
-
-    extra = (
-        '<div class="error">Vaqt tugagani sababli javoblar qabul qilinmadi.</div>'
-        if expired else ""
-    )
+    session.pop("username", None)
 
     body = f"""
-        <h1>🏆 Test yakunlandi!</h1>
-        {extra}
-        <h2>{esc(attempt["username"])}</h2>
-        <div class="message">
-            <h2>Natija: {score}/{TEST_AMOUNT}</h2>
-            <h2>{percent}%</h2>
-        </div>
-        <p>To‘g‘ri javoblar: {score}</p>
-        <p>Noto‘g‘ri yoki belgilanmagan javoblar: {TEST_AMOUNT-score}</p>
-        <a class="btn" href="/">Bosh sahifaga qaytish</a>
+    <h1>🎉 Test yakunlandi!</h1>
+    <h2>{esc(username)}</h2>
+    <div class="card">
+      <h2>Natija: {score} / {len(ids)}</h2>
+      <p>To‘g‘ri javoblar: {score}</p>
+      <p>Noto‘g‘ri yoki belgilanmagan javoblar: {len(ids)-score}</p>
+    </div>
+    <a class="btn" href="/">Bosh sahifa</a>
     """
-
     return page("Natija", body)
 
 
 @app.route("/admin", methods=["GET", "POST"])
-def admin_login():
+def admin():
+    if request.method == "POST":
+        code = request.form.get("code", "")
+        if hmac.compare_digest(code, ADMIN_CODE):
+            session["admin"] = True
+            return redirect("/admin/panel")
+
+        return page("Admin", """
+        <h2>❌ Kod noto‘g‘ri!</h2>
+        <a href="/admin">Qayta urinish</a>
+        """)
+
     if admin_required():
         return redirect("/admin/panel")
 
-    error = ""
-
-    if request.method == "POST":
-        code = request.form.get("code", "")
-
-        if hmac.compare_digest(code, ADMIN_CODE):
-            session["is_admin"] = True
-            return redirect("/admin/panel")
-
-        error = '<div class="error">Admin kodi noto‘g‘ri!</div>'
-
-    body = f"""
-        <h1>🔐 Admin paneliga kirish</h1>
-        {error}
-        <form method="POST">
-            <label>Admin kodi:</label>
-            <input type="password" name="code" required
-                   placeholder="Admin kodini kiriting">
-            <button type="submit">Kirish</button>
-        </form>
-        <a href="/">Bosh sahifa</a>
-    """
-
-    return page("Admin kirish", body)
+    return page("Admin kirish", """
+    <h1>🔐 Admin paneli</h1>
+    <form method="POST">
+      <label>Admin kodi:</label>
+      <input type="password" name="code" required>
+      <button type="submit">Kirish</button>
+    </form>
+    <a href="/">Bosh sahifa</a>
+    """)
 
 
 @app.route("/admin/logout")
 def admin_logout():
-    session.pop("is_admin", None)
+    session.pop("admin", None)
     return redirect("/")
 
 
@@ -825,7 +607,6 @@ def admin_panel():
         return redirect("/admin")
 
     update_expired_tests()
-
     con = connect()
 
     question_count = con.execute(
@@ -836,138 +617,100 @@ def admin_panel():
         "SELECT COUNT(*) FROM results"
     ).fetchone()[0]
 
+    pending_count = con.execute(
+        "SELECT COUNT(*) FROM pending_questions"
+    ).fetchone()[0]
+
     tests = con.execute(
-        "SELECT * FROM tests ORDER BY id DESC LIMIT 20"
+        "SELECT * FROM tests ORDER BY id DESC"
     ).fetchall()
 
     results = con.execute(
-        "SELECT * FROM results ORDER BY id DESC LIMIT 100"
+        "SELECT * FROM results ORDER BY id DESC LIMIT 50"
     ).fetchall()
 
     con.close()
 
     body = f"""
-        <h1>⚙️ Admin paneli</h1>
+    <h1>🛠️ Admin paneli</h1>
+    <div class="card">
+      <p>Jami savollar: <b>{question_count}</b></p>
+      <p>Jami natijalar: <b>{result_count}</b></p>
+      <p>Tekshiriladigan AI savollari: <b>{pending_count}</b></p>
+    </div>
 
-        <div class="message">
-            <p>Jami savollar: <b>{question_count}</b></p>
-            <p>Jami natijalar: <b>{result_count}</b></p>
-        </div>
+    <a class="btn" href="/admin/create-test">+ Test yaratish</a>
+    <a class="btn" href="/admin/add-question">Savol qo‘shish</a>
+    <a class="btn" href="/admin/import-questions">Savollarni import qilish</a>
+    <a class="btn" href="/admin/ai-generate">AI bilan savol yaratish</a>
+    <a class="btn" href="/admin/ai-review">AI savollarini tekshirish</a>
+    <a class="btn secondary" href="/admin/logout">Chiqish</a>
 
-        <p>
-            <a class="btn" href="/admin/create-test">➕ Test yaratish</a>
-            <a class="btn" href="/admin/add-question">Savol qo‘shish</a>
-            <a class="btn" href="/admin/import-questions">AI savollarini import qilish</a>
-            <a class="btn success" href="/admin/ai-generate">🤖 AI bilan savol yaratish</a>
-            <a class="btn secondary" href="/admin/ai-review">📝 AI savollarini tekshirish</a>
-            <a class="btn secondary" href="/admin/logout">Chiqish</a>
-        </p>
-
-        <h2>Testlarni boshqarish</h2>
+    <hr>
+    <h2>🗑️ Testlarni o‘chirish</h2>
     """
 
-    if tests:
-        body += """
-            <table>
-            <tr>
-                <th>Test</th><th>Mavzular</th><th>Daraja</th>
-                <th>Vaqt</th><th>Holat</th><th>Amal</th>
-            </tr>
+    if not tests:
+        body += "<p class='muted'>Hali test yaratilmagan.</p>"
+
+    for t in tests:
+        topics = topics_from_json(t["topics"])
+        body += f"""
+        <div class="card">
+          <h3>{esc(t['title'])}</h3>
+          <p>Mavzular: {esc(', '.join(topics))}</p>
+          <p>Daraja: {esc(t['level'])}</p>
+          <p>Savollar: {t['amount']} | Vaqt: {t['duration_minutes']} daqiqa</p>
+          <p>Holat: <b>{esc(status_label(t['status']))}</b></p>
         """
 
-        for test in tests:
-            topics = ", ".join(topics_from_json(test["topics"]))
-
+        if t["status"] == "draft":
             body += f"""
-                <tr>
-                    <td>{esc(test["title"])}</td>
-                    <td>{esc(topics)}</td>
-                    <td>{esc(test["level"])}</td>
-                    <td>{test["duration_minutes"]} daqiqa</td>
-                    <td><span class="tag">{status_label(test["status"])}</span></td>
-                    <td>
-            """
-
-            if test["status"] == "draft":
-                body += f"""
-                    <form method="POST"
-                          action="/admin/start-test/{test['id']}"
-                          style="display:inline">
-                        <button class="success" type="submit">Testni boshlash</button>
-                    </form>
-                    <form method="POST"
-                          action="/admin/delete-test/{test['id']}"
-                          style="display:inline"
-                          onsubmit="return confirm('Testni o‘chirasizmi?')">
-                        <button class="danger" type="submit">O‘chirish</button>
-                    </form>
-                """
-
-            elif test["status"] == "active":
-                body += f"""
-                    <form method="POST"
-                          action="/admin/finish-test/{test['id']}"
-                          onsubmit="return confirm('Testni yakunlaysizmi?')">
-                        <button class="danger" type="submit">Testni yakunlash</button>
-                    </form>
-                """
-
-            else:
-                body += f"""
-                    <form method="POST"
-                          action="/admin/delete-test/{test['id']}"
-                          onsubmit="return confirm('Testni o‘chirasizmi?')">
-                        <button class="danger" type="submit">O‘chirish</button>
-                    </form>
-                """
-
-            body += "</td></tr>"
-
-        body += "</table>"
-
-    else:
-        body += "<p>Hali test yaratilmagan.</p>"
-
-    body += "<hr><h2>O‘quvchilar natijalari</h2>"
-
-    if results:
-        body += """
-            <table>
-            <tr>
-                <th>Ism</th><th>Test</th><th>Natija</th>
-                <th>Sana</th><th>Amal</th>
-            </tr>
-        """
-
-        for result in results:
-            body += f"""
-                <tr>
-                    <td>{esc(result["username"])}</td>
-                    <td>{esc(result["topic"])}</td>
-                    <td>{result["score"]}/{result["total"]}</td>
-                    <td>{esc(result["created_at"])}</td>
-                    <td>
-                        <form method="POST"
-                              action="/admin/delete-result/{result['id']}"
-                              onsubmit="return confirm('Natijani o‘chirasizmi?')">
-                            <button class="danger" type="submit">O‘chirish</button>
-                        </form>
-                    </td>
-                </tr>
-            """
-
-        body += """
-            </table>
-            <form method="POST" action="/admin/delete-results"
-                  onsubmit="return confirm('Barcha natijalar o‘chirilsinmi?')">
-                <button class="danger" type="submit">Barcha natijalarni o‘chirish</button>
+            <form class="inline" method="POST" action="/admin/start-test/{t['id']}">
+              <button class="success">Testni boshlash</button>
             </form>
+            """
+        elif t["status"] == "active":
+            body += f"""
+            <form class="inline" method="POST" action="/admin/finish-test/{t['id']}">
+              <button class="secondary">Testni yakunlash</button>
+            </form>
+            """
+
+        body += f"""
+          <form class="inline" method="POST"
+                action="/admin/delete-test/{t['id']}"
+                onsubmit="return confirm('Bu testni o‘chirishni tasdiqlaysizmi?')">
+            <button class="danger">🗑️ O‘chirish</button>
+          </form>
+        </div>
         """
 
-    else:
-        body += "<p>Hozircha natijalar yo‘q.</p>"
+    body += "<hr><h2>📊 Natijalar</h2>"
 
-    body += '<p><a href="/">Sayt bosh sahifasi</a></p>'
+    if not results:
+        body += "<p>Hozircha natijalar yo‘q.</p>"
+    else:
+        body += """
+        <form method="POST" action="/admin/delete-results"
+              onsubmit="return confirm('Barcha natijalar o‘chirilsinmi?')">
+          <button class="danger">Barcha natijalarni o‘chirish</button>
+        </form>
+        """
+
+        for r in results:
+            body += f"""
+            <div class="card">
+              <b>{esc(r['username'])}</b>
+              <p>{esc(r['topic'])}</p>
+              <p>Natija: {r['score']} / {r['total']}</p>
+              <p class="muted">{esc(r['created_at'])}</p>
+              <form method="POST" action="/admin/delete-result/{r['id']}"
+                    onsubmit="return confirm('Natija o‘chirilsinmi?')">
+                <button class="danger">Natijani o‘chirish</button>
+              </form>
+            </div>
+            """
 
     return page("Admin paneli", body)
 
@@ -977,113 +720,93 @@ def create_test():
     if not admin_required():
         return redirect("/admin")
 
-    message = ""
-
     if request.method == "POST":
-        title = request.form.get("title", "").strip()[:80]
-        topics = [
-            t for t in request.form.getlist("topics")
-            if t in TOPICS
-        ]
+        title = request.form.get("title", "").strip() or "Yangi test"
+        topics = request.form.getlist("topics")
         level = request.form.get("level", "")
+        duration = request.form.get("duration", "30")
+
+        if not topics or level not in LEVELS:
+            return page("Xatolik", """
+            <h2>Mavzu va qiyinlik darajasini tanlang.</h2>
+            <a href="/admin/create-test">Orqaga</a>
+            """)
+
+        topics = [t for t in topics if t in TOPICS]
+
+        if not topics:
+            return redirect("/admin/create-test")
 
         try:
-            duration = int(request.form.get("duration", "20"))
+            duration = max(1, min(180, int(duration)))
         except ValueError:
-            duration = 0
+            duration = 30
 
-        if not title:
-            message = '<div class="error">Test nomini kiriting.</div>'
+        count = question_count_for(topics, level)
 
-        elif not topics:
-            message = '<div class="error">Kamida bitta mavzu tanlang.</div>'
+        if count < TEST_AMOUNT:
+            return page("Savollar yetarli emas", f"""
+            <h2>❌ Savollar yetarli emas!</h2>
+            <p>Kerak: {TEST_AMOUNT}</p>
+            <p>Mavjud: {count}</p>
+            <a href="/admin/add-question">Savol qo‘shish</a><br>
+            <a href="/admin/create-test">Orqaga</a>
+            """)
 
-        elif level not in LEVELS:
-            message = '<div class="error">Qiyinlik darajasini tanlang.</div>'
+        con = connect()
+        con.execute("""
+            INSERT INTO tests
+            (title, topics, level, amount, duration_minutes,
+             status, created_at)
+            VALUES (?, ?, ?, ?, ?, 'draft', datetime('now'))
+        """, (
+            title,
+            json.dumps(topics, ensure_ascii=False),
+            level,
+            TEST_AMOUNT,
+            duration
+        ))
+        con.commit()
+        con.close()
 
-        elif not 1 <= duration <= 240:
-            message = '<div class="error">Vaqt 1 dan 240 daqiqagacha bo‘lishi kerak.</div>'
+        return redirect("/admin/panel")
 
-        else:
-            available = question_count_for(topics, level)
+    body = """
+    <h1>+ Test yaratish</h1>
+    <form method="POST">
+      <label>Test nomi:</label>
+      <input name="title" placeholder="Masalan: Matematika testi" required>
 
-            if available < TEST_AMOUNT:
-                message = (
-                    f'<div class="error">Tanlangan mavzu va darajada '
-                    f'{available} ta savol bor. Test yaratish uchun 30 ta kerak. '
-                    'Savol qo‘shing yoki AI JSON import qiling.</div>'
-                )
-
-            else:
-                con = connect()
-
-                con.execute("""
-                    INSERT INTO tests
-                    (title, topics, level, amount, duration_minutes, status)
-                    VALUES (?, ?, ?, ?, ?, 'draft')
-                """, (
-                    title,
-                    json.dumps(topics, ensure_ascii=False),
-                    level,
-                    TEST_AMOUNT,
-                    duration
-                ))
-
-                con.commit()
-                con.close()
-
-                return redirect("/admin/panel")
-
-    body = f"""
-        <h1>➕ Yangi test yaratish</h1>
-        {message}
-
-        <form method="POST">
-            <label>Test nomi:</label>
-            <input name="title" maxlength="80" required
-                   placeholder="Masalan: Matematika nazorat ishi">
-
-            <h2>Mavzular</h2>
-            <p class="muted">Bir nechta mavzuni tanlashingiz mumkin.</p>
-            <div class="topic-list">
+      <h3>Mavzularni tanlang:</h3>
+      <div class="topic-grid">
     """
 
     for topic in TOPICS:
         body += f"""
-            <label class="topic-item">
-                <input type="checkbox" name="topics" value="{esc(topic)}">
-                {esc(topic)}
-            </label>
+        <label class="topic">
+          <input type="checkbox" name="topics" value="{esc(topic)}">
+          {esc(topic)}
+        </label>
         """
 
     body += """
-            </div>
-            <h2>Qiyinlik darajasi</h2>
-            <select name="level" required>
+      </div>
+      <label>Qiyinlik darajasi:</label>
+      <select name="level" required>
+        <option value="">Tanlang</option>
+        <option>Oson</option>
+        <option>O‘rta</option>
+        <option>Qiyin</option>
+      </select>
+
+      <label>Test vaqti (daqiqada):</label>
+      <input type="number" name="duration" value="30" min="1" max="180">
+
+      <p>Testda 30 ta savol bo‘ladi.</p>
+      <button type="submit">Test yaratish</button>
+    </form>
+    <a href="/admin/panel">Orqaga</a>
     """
-
-    for level in LEVELS:
-        body += f'<option value="{esc(level)}">{esc(level)}</option>'
-
-    body += """
-            </select>
-
-            <label>Test vaqti (daqiqada):</label>
-            <input type="number" name="duration" min="1" max="240"
-                   value="30" required>
-
-            <div class="message">
-                Har bir testda 30 ta savol bo‘ladi.
-                Test yaratilgach, admin panelida “Testni boshlash”
-                tugmasini bosasiz. Shundan keyin o‘quvchilar testga kira oladi.
-            </div>
-
-            <button type="submit">Testni tayyorlash</button>
-        </form>
-
-        <p><a href="/admin/panel">← Admin paneli</a></p>
-    """
-
     return page("Test yaratish", body)
 
 
@@ -1092,62 +815,31 @@ def start_test(test_id):
     if not admin_required():
         return redirect("/admin")
 
-    update_expired_tests()
-
     con = connect()
-
-    other_active = con.execute(
-        "SELECT id FROM tests WHERE status='active' LIMIT 1"
-    ).fetchone()
-
     test = con.execute(
         "SELECT * FROM tests WHERE id=?",
         (test_id,)
     ).fetchone()
 
-    if not test or test["status"] != "draft":
-        con.close()
-        return redirect("/admin/panel")
+    if test:
+        topics = topics_from_json(test["topics"])
+        count = question_count_for(topics, test["level"])
 
-    if other_active:
-        con.close()
-        return page(
-            "Faol test mavjud",
-            '<div class="error">Boshqa test hozir faol. Avval uni yakunlang.</div>'
-            '<a class="btn" href="/admin/panel">Admin paneliga qaytish</a>'
-        )
+        other = con.execute(
+            "SELECT id FROM tests WHERE status='active'"
+        ).fetchone()
 
-    topics = topics_from_json(test["topics"])
-    placeholders = ",".join("?" for _ in topics)
+        if count >= test["amount"] and not other:
+            now = time.time()
+            end = now + int(test["duration_minutes"]) * 60
 
-    available = con.execute(
-        f"""
-        SELECT COUNT(*) FROM questions
-        WHERE topic IN ({placeholders}) AND level=?
-        """,
-        (*topics, test["level"])
-    ).fetchone()[0]
+            con.execute("""
+                UPDATE tests SET status='active',
+                started_at=?, ends_at=? WHERE id=?
+            """, (now, end, test_id))
+            con.commit()
 
-    if available < TEST_AMOUNT:
-        con.close()
-        return page(
-            "Savollar yetarli emas",
-            f'<div class="error">Faqat {available} ta savol bor. 30 ta savol kerak.</div>'
-            '<a class="btn" href="/admin/panel">Orqaga</a>'
-        )
-
-    now = int(time.time())
-    ends = now + int(test["duration_minutes"]) * 60
-
-    con.execute("""
-        UPDATE tests
-        SET status='active', started_at=?, ends_at=?
-        WHERE id=?
-    """, (now, ends, test_id))
-
-    con.commit()
     con.close()
-
     return redirect("/admin/panel")
 
 
@@ -1157,14 +849,14 @@ def finish_test(test_id):
         return redirect("/admin")
 
     con = connect()
-    now = int(time.time())
-
+    con.execute(
+        "UPDATE tests SET status='finished' WHERE id=?",
+        (test_id,)
+    )
     con.execute("""
-        UPDATE tests
-        SET status='finished', ends_at=?
-        WHERE id=? AND status='active'
-    """, (now - 20, test_id))
-
+        UPDATE attempts SET status='finished', submitted_at=?
+        WHERE test_id=? AND status='started'
+    """, (time.time(), test_id))
     con.commit()
     con.close()
 
@@ -1177,15 +869,22 @@ def delete_test(test_id):
         return redirect("/admin")
 
     con = connect()
-
     test = con.execute(
-        "SELECT status FROM tests WHERE id=?",
+        "SELECT id FROM tests WHERE id=?",
         (test_id,)
     ).fetchone()
 
-    if test and test["status"] != "active":
-        con.execute("DELETE FROM attempts WHERE test_id=?", (test_id,))
-        con.execute("DELETE FROM tests WHERE id=?", (test_id,))
+    if test:
+        # Faqat shu testga tegishli urinishlar o‘chiriladi.
+        # Savollar banki va umumiy natijalar saqlanadi.
+        con.execute(
+            "DELETE FROM attempts WHERE test_id=?",
+            (test_id,)
+        )
+        con.execute(
+            "DELETE FROM tests WHERE id=?",
+            (test_id,)
+        )
         con.commit()
 
     con.close()
@@ -1196,8 +895,6 @@ def delete_test(test_id):
 def add_question():
     if not admin_required():
         return redirect("/admin")
-
-    message = ""
 
     if request.method == "POST":
         topic = request.form.get("topic", "")
@@ -1211,86 +908,66 @@ def add_question():
         explanation = request.form.get("explanation", "").strip()
 
         if (
-            topic not in TOPICS
-            or level not in LEVELS
-            or not all([question, a, b, c, d])
+            topic not in TOPICS or level not in LEVELS
+            or not question or not a or not b or not c or not d
             or answer not in ["A", "B", "C", "D"]
         ):
-            message = '<div class="error">Barcha maydonlarni to‘g‘ri to‘ldiring.</div>'
+            return page("Xatolik", """
+            <h2>Ma’lumotlarni to‘g‘ri to‘ldiring.</h2>
+            <a href="/admin/add-question">Orqaga</a>
+            """)
 
-        else:
-            con = connect()
+        con = connect()
+        con.execute("""
+            INSERT INTO questions
+            (topic, level, question, a, b, c, d, answer, explanation)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            topic, level, question, a, b, c, d, answer, explanation
+        ))
+        con.commit()
+        con.close()
 
-            con.execute("""
-                INSERT INTO questions
-                (topic, level, question, a, b, c, d, answer, explanation)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (
-                topic, level, question, a, b, c, d,
-                answer, explanation
-            ))
+        return page("Saqlandi", """
+        <h2>✅ Savol saqlandi!</h2>
+        <a href="/admin/add-question">Yana savol qo‘shish</a><br>
+        <a href="/admin/panel">Admin paneli</a>
+        """)
 
-            con.commit()
-            con.close()
-
-            message = '<div class="message">Savol saqlandi!</div>'
-
-    body = f"""
-        <h1>➕ Savol qo‘shish</h1>
-        {message}
-
-        <form method="POST">
-            <label>Mavzu:</label>
-            <select name="topic">
+    body = """
+    <h1>➕ Savol qo‘shish</h1>
+    <form method="POST">
+      <label>Mavzu:</label>
+      <select name="topic">
     """
-
     for topic in TOPICS:
-        body += f'<option value="{esc(topic)}">{esc(topic)}</option>'
+        body += f"<option>{esc(topic)}</option>"
 
     body += """
-            </select>
-            <label>Qiyinlik:</label>
-            <select name="level">
+      </select>
+      <label>Qiyinlik:</label>
+      <select name="level">
+        <option>Oson</option>
+        <option>O‘rta</option>
+        <option>Qiyin</option>
+      </select>
+      <label>Savol:</label>
+      <textarea name="question" required></textarea>
+      <label>A javob:</label><input name="a" required>
+      <label>B javob:</label><input name="b" required>
+      <label>C javob:</label><input name="c" required>
+      <label>D javob:</label><input name="d" required>
+      <label>To‘g‘ri javob:</label>
+      <select name="answer">
+        <option>A</option><option>B</option>
+        <option>C</option><option>D</option>
+      </select>
+      <label>Izoh (ixtiyoriy):</label>
+      <textarea name="explanation"></textarea>
+      <button type="submit">Saqlash</button>
+    </form>
+    <a href="/admin/panel">Orqaga</a>
     """
-
-    for level in LEVELS:
-        body += f'<option value="{esc(level)}">{esc(level)}</option>'
-
-    body += """
-            </select>
-
-            <label>Savol:</label>
-            <textarea name="question" rows="3" required></textarea>
-
-            <label>A javob:</label>
-            <input name="a" required>
-
-            <label>B javob:</label>
-            <input name="b" required>
-
-            <label>C javob:</label>
-            <input name="c" required>
-
-            <label>D javob:</label>
-            <input name="d" required>
-
-            <label>To‘g‘ri javob:</label>
-            <select name="answer">
-                <option>A</option>
-                <option>B</option>
-                <option>C</option>
-                <option>D</option>
-            </select>
-
-            <label>Izoh (ixtiyoriy):</label>
-            <textarea name="explanation" rows="2"></textarea>
-
-            <button type="submit">Savolni saqlash</button>
-        </form>
-
-        <p><a href="/admin/panel">← Admin paneli</a></p>
-    """
-
     return page("Savol qo‘shish", body)
 
 
@@ -1299,390 +976,266 @@ def import_questions():
     if not admin_required():
         return redirect("/admin")
 
-    message = ""
-
     if request.method == "POST":
-        raw = request.form.get("json_data", "").strip()
+        raw = request.form.get("json_data", "")
 
         try:
             data = json.loads(raw)
+            if not isinstance(data, list):
+                raise ValueError("JSON ro‘yxat bo‘lishi kerak")
 
-            if isinstance(data, dict):
-                data = data.get("questions", [])
+            con = connect()
+            added = 0
 
-            if not isinstance(data, list) or not data:
-                raise ValueError("JSON ichida savollar ro‘yxati bo‘lishi kerak.")
-
-            if len(data) > 200:
-                raise ValueError("Bir martada eng ko‘pi bilan 200 ta savol import qilinadi.")
-
-            clean = []
-
-            for index, item in enumerate(data, 1):
-                if not isinstance(item, dict):
-                    raise ValueError(f"{index}-savol JSON obyekti emas.")
-
-                topic = str(item.get("topic", "")).strip()
-                level = str(item.get("level", "")).strip()
+            for item in data:
+                topic = item.get("topic", "")
+                level = item.get("level", "")
                 question = str(item.get("question", "")).strip()
                 a = str(item.get("a", "")).strip()
                 b = str(item.get("b", "")).strip()
                 c = str(item.get("c", "")).strip()
                 d = str(item.get("d", "")).strip()
-                answer = str(item.get("answer", "")).strip().upper()
+                answer = str(item.get("answer", "")).upper().strip()
                 explanation = str(item.get("explanation", "")).strip()
 
-                if topic not in TOPICS:
-                    raise ValueError(
-                        f"{index}-savolda mavzu nomi noto‘g‘ri: {topic}"
-                    )
-
-                if level not in LEVELS:
-                    raise ValueError(
-                        f"{index}-savolda qiyinlik noto‘g‘ri: {level}"
-                    )
-
                 if (
-                    not all([question, a, b, c, d])
+                    topic not in TOPICS or level not in LEVELS
+                    or not question or not a or not b or not c or not d
                     or answer not in ["A", "B", "C", "D"]
                 ):
-                    raise ValueError(
-                        f"{index}-savolda savol, 4 javob yoki answer maydoni xato."
-                    )
+                    continue
 
-                clean.append((
+                con.execute("""
+                    INSERT INTO questions
+                    (topic, level, question, a, b, c, d, answer, explanation)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
                     topic, level, question, a, b, c, d,
                     answer, explanation
                 ))
-
-            con = connect()
-
-            con.executemany("""
-                INSERT INTO questions
-                (topic, level, question, a, b, c, d, answer, explanation)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, clean)
+                added += 1
 
             con.commit()
             con.close()
 
-            message = (
-                f'<div class="message">{len(clean)} ta savol bazaga qo‘shildi. '
-                'Endi test yaratishdan oldin savollarni tekshiring.</div>'
-            )
+            return page("Import", f"""
+            <h2>✅ {added} ta savol import qilindi!</h2>
+            <a href="/admin/panel">Admin paneli</a>
+            """)
 
-        except (ValueError, json.JSONDecodeError) as error:
-            message = f'<div class="error">Import xatosi: {esc(error)}</div>'
+        except Exception as e:
+            return page("Xatolik", f"""
+            <h2>JSON xatosi</h2>
+            <p>{esc(e)}</p>
+            <a href="/admin/import-questions">Orqaga</a>
+            """)
 
-    prompt = """Menga quyidagi shartlar asosida 30 ta original test savoli tuz.
-Mavzu: [MAVZUNI YOZING]
-Qiyinlik: [Oson / O‘rta / Qiyin]
-Talablar: har savolda 4 ta variant (a, b, c, d), faqat bitta to‘g‘ri javob;
-javoblarni sinchiklab tekshir; masalalar yechiladigan va shartlari aniq bo‘lsin.
-Har savol uchun qisqa explanation ham yoz.
-Faqat quyidagi JSON formatida javob qaytar, izoh yoki markdown qo‘shma:
-[
-  {"topic":"EKUB","level":"Oson","question":"...","a":"...","b":"...","c":"...","d":"...","answer":"B","explanation":"..."}
-]
-Mavzu nomi va qiyinlik qiymatini aynan ko‘rsatilgan ro‘yxatdagi nom bilan yoz."""
-
-    body = f"""
-        <h1>🧠 AI savollarini import qilish</h1>
-        {message}
-
-        <div class="message">
-            Bu usulda alohida API key kerak emas.
-            ChatGPT'dan JSON formatida savollar oldirasiz,
-            javoblarini tekshirasiz va shu yerga joylaysiz.
-            Import qilingan savollar darhol test bo‘lib ketmaydi —
-            admin alohida test yaratib, uni boshlaydi.
-        </div>
-
-        <h2>1. AI uchun topshiriq</h2>
-        <pre>{esc(prompt)}</pre>
-
-        <h2>2. AI qaytargan JSON'ni shu yerga joylang</h2>
-
-        <form method="POST">
-            <textarea name="json_data" rows="16" required
-                      placeholder='[{{"topic":"EKUB", ...}}]'></textarea>
-            <button type="submit">Savollarni import qilish</button>
-        </form>
-
-        <p class="muted">Mavzu nomlari: {esc(", ".join(TOPICS))}</p>
-        <p class="muted">Qiyinlik qiymatlari: Oson, O‘rta, Qiyin.</p>
-        <p><a href="/admin/panel">← Admin paneli</a></p>
+    body = """
+    <h1>📥 Savollarni import qilish</h1>
+    <p>JSON ro‘yxatini joylashtiring:</p>
+    <form method="POST">
+      <textarea name="json_data" style="min-height:300px"
+        placeholder='[{"topic":"EKUB","level":"Oson","question":"...","a":"...","b":"...","c":"...","d":"...","answer":"B","explanation":"..."}]'
+        required></textarea>
+      <button type="submit">Import qilish</button>
+    </form>
+    <a href="/admin/panel">Orqaga</a>
     """
+    return page("Savollar importi", body)
 
-    return page("AI savollar importi", body)
+
+def ask_openai(topic, level, amount):
+    api_key = os.environ.get("OPENAI_API_KEY")
+    if not api_key:
+        raise ValueError("OPENAI_API_KEY sozlanmagan.")
+
+    model = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
+
+    prompt = f"""
+O‘zbek tilida {topic} mavzusidan {level} darajadagi
+{amount} ta test savoli yarat.
+
+Faqat JSON array qaytar. Har bir element quyidagi shaklda bo‘lsin:
+{{
+"topic":"{topic}",
+"level":"{level}",
+"question":"Savol",
+"a":"A javobi",
+"b":"B javobi",
+"c":"C javobi",
+"d":"D javobi",
+"answer":"A",
+"explanation":"Qisqa tushuntirish"
+}}
+
+Javob faqat JSON bo‘lsin. To‘g‘ri javob A, B, C yoki D bo‘lsin.
+Savollar bir-biridan farq qilsin va matematik jihatdan tekshirilgan bo‘lsin.
+"""
+
+    payload = {
+        "model": model,
+        "messages": [
+            {
+                "role": "system",
+                "content": "Sen tajribali o‘zbek tili test tuzuvchisisan."
+            },
+            {"role": "user", "content": prompt}
+        ],
+        "temperature": 0.7
+    }
+
+    req = urllib.request.Request(
+        "https://api.openai.com/v1/chat/completions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + api_key
+        },
+        method="POST"
+    )
+
+    with urllib.request.urlopen(req, timeout=120) as response:
+        result = json.loads(response.read().decode("utf-8"))
+
+    content = result["choices"][0]["message"]["content"].strip()
+    content = content.replace("```json", "").replace("```", "").strip()
+    return json.loads(content)
+
 
 @app.route("/admin/ai-generate", methods=["GET", "POST"])
 def ai_generate():
     if not admin_required():
         return redirect("/admin")
 
-    message = ""
-
     if request.method == "POST":
-        topics = [
-            t for t in request.form.getlist("topics")
-            if t in TOPICS
-        ]
+        topic = request.form.get("topic", "")
         level = request.form.get("level", "")
 
-        if not topics:
-            message = '<div class="error">Kamida bitta mavzu tanlang.</div>'
-        elif level not in LEVELS:
-            message = '<div class="error">Qiyinlikni tanlang.</div>'
-        elif not os.environ.get("OPENAI_API_KEY"):
-            message = '<div class="error">OPENAI_API_KEY Render sozlamalarida topilmadi.</div>'
-        else:
-            try:
-                from openai import OpenAI
+        if topic not in TOPICS or level not in LEVELS:
+            return redirect("/admin/ai-generate")
 
-                client = OpenAI(
-                    api_key=os.environ["OPENAI_API_KEY"]
-                )
+        try:
+            questions = ask_openai(topic, level, TEST_AMOUNT)
+            if not isinstance(questions, list):
+                raise ValueError("AI noto‘g‘ri format qaytardi.")
 
-                prompt = f"""
-Sen matematika testlari tuzuvchi yordamchisan.
+            con = connect()
+            added = 0
 
-30 ta original test savoli yarat.
+            for item in questions:
+                answer = str(item.get("answer", "")).upper().strip()
+                question = str(item.get("question", "")).strip()
+                a = str(item.get("a", "")).strip()
+                b = str(item.get("b", "")).strip()
+                c = str(item.get("c", "")).strip()
+                d = str(item.get("d", "")).strip()
 
-Mavzular: {json.dumps(topics, ensure_ascii=False)}
-Qiyinlik: {level}
+                if (
+                    not question or not a or not b or not c or not d
+                    or answer not in ["A", "B", "C", "D"]
+                ):
+                    continue
 
-Talablar:
-- Jami aynan 30 ta savol.
-- Har savolda 4 ta javob varianti bo'lsin.
-- Faqat bitta javob to'g'ri bo'lsin.
-- Matematik hisoblarni tekshir.
-- Savollar bir-birini takrorlamasin.
-- Mavzu nomlari ro'yxatdagidek aynan yozilsin.
-- Qiyinlik qiymati aynan {level} bo'lsin.
-- Har savolga qisqa tushuntirish yoz.
-- Faqat JSON qaytar, Markdown ishlatma.
-
-JSON shakli:
-[
-  {{
-    "topic": "EKUB",
-    "level": "Oson",
-    "question": "12 va 18 sonlarining EKUBini toping.",
-    "a": "2",
-    "b": "3",
-    "c": "6",
-    "d": "9",
-    "answer": "C",
-    "explanation": "12 va 18 ning eng katta umumiy bo'luvchisi 6."
-  }}
-]
-"""
-
-                response = client.responses.create(
-                    model=os.environ.get(
-                        "OPENAI_MODEL", "gpt-6-luna"
-                    ),
-                    input=prompt,
-                    max_output_tokens=7000
-                )
-
-                raw = response.output_text.strip()
-
-                if raw.startswith("```"):
-                    raw = raw.replace("```json", "", 1)
-                    raw = raw.replace("```", "").strip()
-
-                data = json.loads(raw)
-
-                if not isinstance(data, list) or len(data) != 30:
-                    raise ValueError(
-                        "AI aynan 30 ta savol qaytarmadi. Qayta urinib ko'ring."
-                    )
-
-                clean = []
-
-                for index, item in enumerate(data, 1):
-                    if not isinstance(item, dict):
-                        raise ValueError(f"{index}-savol formati noto'g'ri.")
-
-                    topic = str(item.get("topic", "")).strip()
-                    item_level = str(item.get("level", "")).strip()
-                    question = str(item.get("question", "")).strip()
-                    a = str(item.get("a", "")).strip()
-                    b = str(item.get("b", "")).strip()
-                    c = str(item.get("c", "")).strip()
-                    d = str(item.get("d", "")).strip()
-                    answer = str(item.get("answer", "")).strip().upper()
-                    explanation = str(item.get("explanation", "")).strip()
-
-                    if topic not in topics:
-                        raise ValueError(
-                            f"{index}-savolda mavzu noto'g'ri."
-                        )
-
-                    if item_level != level:
-                        raise ValueError(
-                            f"{index}-savolda qiyinlik noto'g'ri."
-                        )
-
-                    if (
-                        not all([question, a, b, c, d])
-                        or answer not in ["A", "B", "C", "D"]
-                    ):
-                        raise ValueError(
-                            f"{index}-savolning ma'lumotlari noto'g'ri."
-                        )
-
-                    clean.append((
-                        topic, item_level, question,
-                        a, b, c, d, answer, explanation
-                    ))
-
-                con = connect()
-
-                con.executemany("""
+                con.execute("""
                     INSERT INTO pending_questions
                     (topic, level, question, a, b, c, d,
-                     answer, explanation)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, clean)
+                     answer, explanation, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+                """, (
+                    topic, level, question, a, b, c, d,
+                    answer, str(item.get("explanation", ""))
+                ))
+                added += 1
 
-                con.commit()
-                con.close()
+            con.commit()
+            con.close()
 
-                return redirect("/admin/ai-review?generated=30")
+            return page("AI savollari", f"""
+            <h2>✅ AI {added} ta savol tayyorladi!</h2>
+            <p>Savollar admin tekshiruvidan keyin test bazasiga qo‘shiladi.</p>
+            <a href="/admin/ai-review">Savollarni tekshirish</a><br>
+            <a href="/admin/panel">Admin paneli</a>
+            """)
 
-            except ImportError:
-                message = (
-                    '<div class="error">'
-                    'OpenAI kutubxonasi o‘rnatilmagan. '
-                    'requirements.txt faylini tekshiring.'
-                    '</div>'
-                )
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode("utf-8", errors="replace")
+            return page("AI xatosi", f"""
+            <h2>AI xizmatida xatolik</h2>
+            <pre>{esc(detail[:2000])}</pre>
+            <a href="/admin/ai-generate">Orqaga</a>
+            """)
+        except Exception as e:
+            return page("AI xatosi", f"""
+            <h2>AI savol yarata olmadi</h2>
+            <p>{esc(e)}</p>
+            <a href="/admin/ai-generate">Orqaga</a>
+            """)
 
-            except Exception as error:
-                message = (
-                    f'<div class="error">AI xatosi: {esc(error)}</div>'
-                )
-
-    body = f"""
-        <h1>🤖 AI bilan 30 ta savol yaratish</h1>
-        {message}
-
-        <form method="POST">
-            <h2>Mavzularni tanlang</h2>
-            <div class="topic-list">
+    body = """
+    <h1>🤖 AI bilan savol yaratish</h1>
+    <p>AI 30 ta savol yaratadi. Ular avval tekshiruvga yuboriladi.</p>
+    <form method="POST">
+      <label>Mavzu:</label>
+      <select name="topic">
     """
-
     for topic in TOPICS:
-        body += f"""
-            <label class="topic-item">
-                <input type="checkbox" name="topics"
-                       value="{esc(topic)}">
-                {esc(topic)}
-            </label>
-        """
+        body += f"<option>{esc(topic)}</option>"
 
     body += """
-            </div>
-
-            <h2>Qiyinlik darajasi</h2>
-            <select name="level">
+      </select>
+      <label>Qiyinlik:</label>
+      <select name="level">
+        <option>Oson</option>
+        <option>O‘rta</option>
+        <option>Qiyin</option>
+      </select>
+      <button type="submit">AI bilan yaratish</button>
+    </form>
+    <a href="/admin/panel">Orqaga</a>
     """
-
-    for level in LEVELS:
-        body += (
-            f'<option value="{esc(level)}">{esc(level)}</option>'
-        )
-
-    body += """
-            </select>
-
-            <div class="message">
-                AI jami 30 ta savol yaratadi.
-                Savollar avval tekshiruv ro‘yxatiga tushadi.
-            </div>
-
-            <button type="submit">🤖 30 ta savol yaratish</button>
-        </form>
-
-        <p><a href="/admin/panel">← Admin paneli</a></p>
-    """
-
     return page("AI savol yaratish", body)
 
 
-@app.route("/admin/ai-review", methods=["GET"])
+@app.route("/admin/ai-review")
 def ai_review():
     if not admin_required():
         return redirect("/admin")
 
     con = connect()
-
-    questions = con.execute("""
-        SELECT * FROM pending_questions
-        ORDER BY id ASC
-    """).fetchall()
-
+    questions = con.execute(
+        "SELECT * FROM pending_questions ORDER BY id DESC"
+    ).fetchall()
     con.close()
 
-    message = ""
-
-    if request.args.get("generated") == "30":
-        message = (
-            '<div class="message">'
-            '30 ta savol yaratildi. Endi ularni tekshiring.'
-            '</div>'
-        )
-
-    body = f"""
-        <h1>📝 AI savollarini tekshirish</h1>
-        {message}
-        <p>Tekshiruvda: <b>{len(questions)}</b> ta savol</p>
-    """
+    body = "<h1>📝 AI savollarini tekshirish</h1>"
 
     if not questions:
-        body += '<div class="message">Tekshiriladigan savollar yo‘q.</div>'
+        body += "<p>Tekshiriladigan savollar yo‘q.</p>"
 
     for q in questions:
         body += f"""
-            <div class="question">
-                <h3>{esc(q["question"])}</h3>
-                <p>
-                    Mavzu: {esc(q["topic"])}
-                    | Qiyinlik: {esc(q["level"])}
-                </p>
-
-                <p>A) {esc(q["a"])}</p>
-                <p>B) {esc(q["b"])}</p>
-                <p>C) {esc(q["c"])}</p>
-                <p>D) {esc(q["d"])}</p>
-
-                <p>To‘g‘ri javob:
-                    <b>{esc(q["answer"])}</b>
-                </p>
-
-                <p>Izoh: {esc(q["explanation"])}</p>
-
-                <form method="POST"
-                      action="/admin/ai-review/{q['id']}/approve">
-                    <button class="success" type="submit">
-                        ✅ Tasdiqlash
-                    </button>
-                </form>
-
-                <form method="POST"
-                      action="/admin/ai-review/{q['id']}/reject">
-                    <button class="danger" type="submit">
-                        ❌ Rad etish
-                    </button>
-                </form>
-            </div>
+        <div class="card">
+          <h3>{esc(q['question'])}</h3>
+          <p>Mavzu: {esc(q['topic'])} | Daraja: {esc(q['level'])}</p>
+          <p>A) {esc(q['a'])}</p>
+          <p>B) {esc(q['b'])}</p>
+          <p>C) {esc(q['c'])}</p>
+          <p>D) {esc(q['d'])}</p>
+          <p>To‘g‘ri javob: <b>{esc(q['answer'])}</b></p>
+          <p>Izoh: {esc(q['explanation'])}</p>
+          <form class="inline" method="POST"
+                action="/admin/ai-review/{q['id']}/approve">
+            <button class="success">Tasdiqlash</button>
+          </form>
+          <form class="inline" method="POST"
+                action="/admin/ai-review/{q['id']}/reject"
+                onsubmit="return confirm('Savol rad etilsinmi?')">
+            <button class="danger">Rad etish</button>
+          </form>
+        </div>
         """
 
-    body += '<p><a href="/admin/panel">← Admin paneli</a></p>'
-
+    body += "<a href='/admin/panel'>Admin paneli</a>"
     return page("AI savollarini tekshirish", body)
 
 
@@ -1694,43 +1247,35 @@ def ai_review_action(question_id, action):
     if not admin_required():
         return redirect("/admin")
 
-    if action not in ["approve", "reject"]:
-        return redirect("/admin/ai-review")
-
     con = connect()
+    q = con.execute(
+        "SELECT * FROM pending_questions WHERE id=?",
+        (question_id,)
+    ).fetchone()
 
-    question = con.execute("""
-        SELECT * FROM pending_questions WHERE id=?
-    """, (question_id,)).fetchone()
-
-    if question:
-        if action == "approve":
-            con.execute("""
-                INSERT INTO questions
-                (topic, level, question, a, b, c, d,
-                 answer, explanation)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (
-                question["topic"],
-                question["level"],
-                question["question"],
-                question["a"],
-                question["b"],
-                question["c"],
-                question["d"],
-                question["answer"],
-                question["explanation"]
-            ))
-
+    if q and action == "approve":
+        con.execute("""
+            INSERT INTO questions
+            (topic, level, question, a, b, c, d, answer, explanation)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            q["topic"], q["level"], q["question"],
+            q["a"], q["b"], q["c"], q["d"],
+            q["answer"], q["explanation"]
+        ))
         con.execute(
             "DELETE FROM pending_questions WHERE id=?",
             (question_id,)
         )
 
-        con.commit()
+    elif q and action == "reject":
+        con.execute(
+            "DELETE FROM pending_questions WHERE id=?",
+            (question_id,)
+        )
 
+    con.commit()
     con.close()
-
     return redirect("/admin/ai-review")
 
 
@@ -1743,12 +1288,11 @@ def delete_result(result_id):
     con.execute("DELETE FROM results WHERE id=?", (result_id,))
     con.commit()
     con.close()
-
     return redirect("/admin/panel")
 
 
 @app.route("/admin/delete-results", methods=["POST"])
-def delete_all_results():
+def delete_results():
     if not admin_required():
         return redirect("/admin")
 
@@ -1756,7 +1300,6 @@ def delete_all_results():
     con.execute("DELETE FROM results")
     con.commit()
     con.close()
-
     return redirect("/admin/panel")
 
 
@@ -1764,7 +1307,7 @@ init_db()
 
 if __name__ == "__main__":
     app.run(
-        host="127.0.0.1",
+        host="0.0.0.0",
         port=int(os.environ.get("PORT", 5000)),
         debug=False
     )
