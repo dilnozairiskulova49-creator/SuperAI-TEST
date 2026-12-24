@@ -18,8 +18,11 @@ app.secret_key = os.environ.get(
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
-DB_NAME = "database.db"
-ADMIN_CODE = os.environ.get("ADMIN_CODE", "12345")
+DB_NAME = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "database.db"
+)
+ADMIN_CODE = os.environ.get("ADMIN_CODE", "KarimjonovElzodbek")
 TEST_AMOUNT = 30
 
 TOPICS = [
